@@ -3,7 +3,7 @@
 
 SPDX-License-Identifier: Apache-2.0
 
-Copyright Ericsson AB 2023-2025. All Rights Reserved.
+Copyright Ericsson AB 2023-2026. All Rights Reserved.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -80,6 +80,28 @@ This document describes the changes made to the odbc application.
 
 [PR-10839]: https://github.com/erlang/otp/pull/10839
 
+## ODBC 2.16.1.2
+
+### Fixed Bugs and Malfunctions
+
+- Validate string parameter values before they are sent to the odbcserver
+  port program, and harden the port program against malformed or oversized
+  input, so bad input fails early with a clear error instead of corrupting the port program heap.
+
+  Own Id: OTP-20537 Aux Id: [PR-12117]
+
+[PR-12117]: https://github.com/erlang/otp/pull/12117
+
+## ODBC 2.16.1.1
+
+### Fixed Bugs and Malfunctions
+
+- Fix error handling to avoid possible memory issues that could cause odbc port program to fail.
+
+  Own Id: OTP-20439 Aux Id: [PR-11808]
+
+[PR-11808]: https://github.com/erlang/otp/pull/11808
+
 ## ODBC 2.16.1
 
 ### Improvements and New Features
@@ -122,6 +144,28 @@ This document describes the changes made to the odbc application.
 [PR-8734]: https://github.com/erlang/otp/pull/8734
 [PR-9441]: https://github.com/erlang/otp/pull/9441
 [PR-9670]: https://github.com/erlang/otp/pull/9670
+
+## ODBC 2.15.0.2
+
+### Fixed Bugs and Malfunctions
+
+- Validate string parameter values before they are sent to the odbcserver
+  port program, and harden the port program against malformed or oversized
+  input, so bad input fails early with a clear error instead of corrupting the port program heap.
+
+  Own Id: OTP-20537 Aux Id: [PR-12117]
+
+[PR-12117]: https://github.com/erlang/otp/pull/12117
+
+## ODBC 2.15.0.1
+
+### Fixed Bugs and Malfunctions
+
+- Fix error handling to avoid possible memory issues that could cause odbc port program to fail.
+
+  Own Id: OTP-20439 Aux Id: [PR-11808]
+
+[PR-11808]: https://github.com/erlang/otp/pull/11808
 
 ## ODBC 2.15
 

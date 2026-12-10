@@ -79,9 +79,9 @@ groups() ->
                                 {group, slowdose},
                                 response_header_ctl_sanitation,
                                 keep_alive_timeout,
+                                esi_header_atom_growth,
                                 invalid_rfc1123_date,
-                                ip_comm_options_fixed_port,
-                                esi_header_atom_growth]},
+                                ip_comm_options_fixed_port]},
      {slowdose, [parallel], [slowdose_min_bytes, slowdose_slow_header, slowdose_slow_body, slowdose_trickle_body]}].
 
 init_per_group(_GroupName, Config) ->

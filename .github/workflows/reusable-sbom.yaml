@@ -113,18 +113,20 @@ jobs:
           docker build -t otp - <<EOF
           FROM otp
           RUN echo 'export PATH="\$HOME/.local/bin:\$PATH"' >> /home/otptest/.profile
-          RUN sudo apt-get install -y libicu-dev pip && \
-              pip install click==8.3.1 scancode-toolkit==${SCANCODE_VERSION} reuse && \
+          RUN sudo apt-get install -y pip && \
+              pip install reuse && \
               pip install -U ntia-conformance-checker
           EOF
 
       - name: Run OSS Review Toolkit (scanner)
-        uses: oss-review-toolkit/ort-ci-github-action@086d928d24ef1653dc0777296b312fda5faaaf52 # v1.2.0
+        uses: oss-review-toolkit/ort-ci-github-action@086d928d24ef1653dc0777296b312fda5faaaf52 # ratchet:oss-review-toolkit/ort-ci-github-action@v1.2.0
         with:
-            image: ghcr.io/oss-review-toolkit/ort-minimal:${{ env.ORT_VERSION }}
+            image: ghcr.io/oss-review-toolkit/ort:${{ env.ORT_VERSION }}
             run: >
               scanner
             sw-version: ${{ env.OTP_SBOM_VERSION }}
+            ort-cli-scan-args: >-
+              --scanners Provenant
 
       - name: Overwrite scan results using reuse
         run: |
@@ -148,7 +150,7 @@ jobs:
           ln -f -s scan-result.reuse.json $HOME/.ort/ort-results/current-result.json
 
       - name: Run OSS Review Toolkit (reporter)
-        uses: oss-review-toolkit/ort-ci-github-action@086d928d24ef1653dc0777296b312fda5faaaf52 # v1.2.0
+        uses: oss-review-toolkit/ort-ci-github-action@086d928d24ef1653dc0777296b312fda5faaaf52 # ratchet:oss-review-toolkit/ort-ci-github-action@v1.2.0
         with:
             image: ghcr.io/oss-review-toolkit/ort-minimal:${{ env.ORT_VERSION }}
             run: >
@@ -178,7 +180,7 @@ jobs:
           path: /home/runner/.ort/ort-results/bom.spdx.json
 
       - name: Run OSS Review Toolkit (upload)
-        uses: oss-review-toolkit/ort-ci-github-action@086d928d24ef1653dc0777296b312fda5faaaf52 # v1.2.0
+        uses: oss-review-toolkit/ort-ci-github-action@086d928d24ef1653dc0777296b312fda5faaaf52 # ratchet:oss-review-toolkit/ort-ci-github-action@v1.2.0
         with:
             image: ghcr.io/oss-review-toolkit/ort-minimal:${{ env.ORT_VERSION }}
             run: >
@@ -190,7 +192,7 @@ jobs:
         run: ln -f -s scan-result.reuse.json $HOME/.ort/ort-results/current-result.json
 
       - name: Run OSS Review Toolkit (evaluator)
-        uses: oss-review-toolkit/ort-ci-github-action@086d928d24ef1653dc0777296b312fda5faaaf52 # v1.2.0
+        uses: oss-review-toolkit/ort-ci-github-action@086d928d24ef1653dc0777296b312fda5faaaf52 # ratchet:oss-review-toolkit/ort-ci-github-action@v1.2.0
         with:
             image: ghcr.io/oss-review-toolkit/ort-minimal:${{ env.ORT_VERSION }}
             run: >
@@ -232,11 +234,14 @@ jobs:
       # allows Dependabot to give us alert of the vendor libraries that use semantic versioning
       # it also allows dependencies to be looked up from github dependencies
       #
-      # trigger the upload only on merged pull requests
-      #
+      # The Dependency Submission API stores one snapshot per branch. We submit
+      # only on push to maint (the currently maintained release line) so the
+      # dependency graph reflects the vendored libraries actually shipping.
+      # The previous merged-PR gate never fired: the caller (main.yaml) uses a
+      # bare `pull_request:` trigger, which never delivers the `closed` action.
       #
       - name: Upload SBOM to Github Dependency API
-        if: ${{ github.event_name == 'pull_request' &&
-                github.event.action == 'closed'     &&
-                github.event.pull_request.merged == true }}
+        if: ${{ github.event_name == 'push' &&
+                github.ref == 'refs/heads/maint' &&
+                github.repository == 'erlang/otp' }}
         uses: advanced-security/spdx-dependency-submission-action@169d22427d74f3faf93504e70b03eede8dab272a # ratchet:advanced-security/spdx-dependency-submission-actionv0.2.0

@@ -139,7 +139,8 @@ get_public_key_algorithms_with_valid_host_key/1,
 get_public_key_algorithms_with_valid_host_key/2,
 remove_comment/1,
 timetrap_scale/0,
-connect_with_retry/2
+connect_with_retry/2,
+with_retry/2, with_retry/3
         ]).
 
 %% logger callbacks and related helpers
@@ -149,6 +150,10 @@ connect_with_retry/2
          get_log_events/1,
          median/1,
          assert_timing_symmetry/3]).
+
+%% try_enable_fips_mode/0 switches FIPS mode at runtime, which the
+%% suggested replacement (the fips_mode config parameter) cannot do.
+-compile({nowarn_deprecated_function, [{crypto,enable_fips_mode,1}]}).
 
 -include_lib("common_test/include/ct.hrl").
 -include("ssh_transport.hrl").
@@ -209,23 +214,35 @@ connect_with_retry(Host, Port, Options0) ->
                              {save_accepted_host, false},
                              {user_interaction, false}
                             ], Options0),
-    connect_with_retry_loop(Host, Port, Options, 3, 1000).
+    with_retry(fun() -> ssh:connect(Host, Port, Options, 10000) end, 3, 1000).
 
-connect_with_retry_loop(Host, Port, Options, 0, _Delay) ->
-    R = ssh:connect(Host, Port, Options),
-    ?CT_LOG("ssh:connect(~p, ~p, ...) -> ~p", [Host, Port, R]),
-    {ok, ConnectionRef} = R,
-    ConnectionRef;
-connect_with_retry_loop(Host, Port, Options, Retries, Delay) ->
-    case ssh:connect(Host, Port, Options, 10000) of
-        {ok, Ref} ->
-            ?CT_LOG("ssh:connect(~p, ~p, ...) -> {ok,~p}", [Host, Port, Ref]),
-            Ref;
+%% Retry a transient-failing action with exponential backoff.
+%% Fun returns {ok, R} | {error, Reason}. Retries on {error,_} and on an
+%% exit/timeout raised by the action (e.g. a bounded gen_statem:call that
+%% timed out), sleeping Delay ms and doubling it between attempts. The
+%% final attempt is unguarded so a genuine, repeatable failure surfaces
+%% with its real reason instead of being masked. Returns R on success.
+with_retry(Fun, Attempts) ->
+    with_retry(Fun, Attempts, 1000).
+
+with_retry(Fun, 1, _Delay) ->
+    {ok, R} = Fun(),
+    R;
+with_retry(Fun, Attempts, Delay) when Attempts > 1 ->
+    try Fun() of
+        {ok, R} ->
+            R;
         {error, Reason} ->
-            ?CT_LOG("ssh:connect(~p, ~p, ...) failed: ~p, ~p retries left",
-                    [Host, Port, Reason, Retries - 1]),
+            ?CT_LOG("with_retry: {error,~p}, ~p attempt(s) left",
+                    [Reason, Attempts - 1]),
             timer:sleep(Delay),
-            connect_with_retry_loop(Host, Port, Options, Retries - 1, Delay * 2)
+            with_retry(Fun, Attempts - 1, Delay * 2)
+    catch
+        exit:{timeout, _} = Reason ->
+            ?CT_LOG("with_retry: exit ~p, ~p attempt(s) left",
+                    [Reason, Attempts - 1]),
+            timer:sleep(Delay),
+            with_retry(Fun, Attempts - 1, Delay * 2)
     end.
 
 set_opts_if_not_set(OptsToSet, Options0) ->
@@ -509,7 +526,7 @@ rcv_expected(Expect, SshPort, Timeout) ->
 	    case Expect(Recvd) of
 		true ->
                     ?CT_LOG("Got expected ~p from ~p",[Recvd,SshPort]),
-		    catch port_close(SshPort),
+                    ?OLD_CATCH(port_close(SshPort)),
 		    rcv_lingering(50);
 		false ->
                     ?CT_LOG("Got UNEXPECTED ~p~n",[Recvd]),
@@ -517,14 +534,14 @@ rcv_expected(Expect, SshPort, Timeout) ->
 	    end;
 	{SshPort, Expect} ->
             ?CT_LOG("Got expected ~p from ~p",[Expect,SshPort]),
-	    catch port_close(SshPort),
+            ?OLD_CATCH(port_close(SshPort)),
 	    rcv_lingering(50);
 	Other ->
             ?CT_LOG("Got UNEXPECTED ~p~nExpect ~p",[Other, {SshPort,Expect}]),
 	    rcv_expected(Expect, SshPort, Timeout)
 
     after Timeout ->
-	    catch port_close(SshPort),
+            ?OLD_CATCH(port_close(SshPort)),
 	    ct:fail("Did not receive answer")
     end.
 
@@ -1083,7 +1100,7 @@ mangle_connect_address1({0,0,0,0},         _) -> loopback(false);
 mangle_connect_address1({0,0,0,0,0,0,0,0}, _) -> loopback(true);
 mangle_connect_address1(       IP,     _) when is_tuple(IP) -> IP;
 mangle_connect_address1(A, _) ->
-    case catch inet:parse_address(A) of
+    case ?OLD_CATCH(inet:parse_address(A)) of
         {ok,         {0,0,0,0}} -> loopback(false);
         {ok, {0,0,0,0,0,0,0,0}} -> loopback(true);
         _ -> A
@@ -1337,6 +1354,9 @@ file_base_name(user,   'rsa-sha2-256'       ) -> "id_rsa";
 file_base_name(user,   'rsa-sha2-384'       ) -> "id_rsa";
 file_base_name(user,   'rsa-sha2-512'       ) -> "id_rsa";
 file_base_name(user,   'ssh-dss'            ) -> "id_dsa";
+file_base_name(user,   'ssh-mldsa-44'       ) -> "id_mldsa44";
+file_base_name(user,   'ssh-mldsa-65'       ) -> "id_mldsa65";
+file_base_name(user,   'ssh-mldsa-87'       ) -> "id_mldsa87";
 file_base_name(user,   'ssh-ed25519'        ) -> "id_ed25519";
 file_base_name(user,   'ssh-ed448'          ) -> "id_ed448";
 file_base_name(user,   'ssh-rsa'            ) -> "id_rsa";
@@ -1353,6 +1373,9 @@ file_base_name(system, 'rsa-sha2-256'       ) -> "ssh_host_rsa_key";
 file_base_name(system, 'rsa-sha2-384'       ) -> "ssh_host_rsa_key";
 file_base_name(system, 'rsa-sha2-512'       ) -> "ssh_host_rsa_key";
 file_base_name(system, 'ssh-dss'            ) -> "ssh_host_dsa_key";
+file_base_name(system, 'ssh-mldsa-44'       ) -> "ssh_host_mldsa44_key";
+file_base_name(system, 'ssh-mldsa-65'       ) -> "ssh_host_mldsa65_key";
+file_base_name(system, 'ssh-mldsa-87'       ) -> "ssh_host_mldsa87_key";
 file_base_name(system, 'ssh-ed25519'        ) -> "ssh_host_ed25519_key";
 file_base_name(system, 'ssh-ed448'          ) -> "ssh_host_ed448_key";
 file_base_name(system, 'ssh-rsa'            ) -> "ssh_host_rsa_key";

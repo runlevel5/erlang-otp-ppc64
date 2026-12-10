@@ -3,7 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * Copyright Ericsson AB 2010-2025. All Rights Reserved.
+ * Copyright Ericsson AB 2010-2026. All Rights Reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -160,6 +160,8 @@ ERL_NIF_TERM atom_mlkem768;
 ERL_NIF_TERM atom_mlkem1024;
 #endif
 
+ERL_NIF_TERM atom_context_string;
+
 int init_atoms(ErlNifEnv *env) {
     atom_true  = enif_make_atom(env,"true");
     atom_false = enif_make_atom(env,"false");
@@ -290,5 +292,7 @@ int init_atoms(ErlNifEnv *env) {
     atom_mlkem768  = enif_make_atom(env,"mlkem768");
     atom_mlkem1024 = enif_make_atom(env,"mlkem1024");
 #endif
+
+    atom_context_string = enif_make_atom(env,"context_string");
     return 1;
 }

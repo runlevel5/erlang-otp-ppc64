@@ -19,6 +19,7 @@
     "exclude": ["./erts/emulator/asmjit/vendor.info"],
     "supplier": "Person: Petr Kobalicek",
     "purl": "pkg:github/runlevel5/asmjit",
-    "sha": "ae2379c33155230297b886455db692ecfde777e4"
+    "sha": "ae2379c33155230297b886455db692ecfde777e4",
+    "annotation": "Vendor package modified in Erlang/OTP"
   }
 ]

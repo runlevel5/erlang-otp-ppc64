@@ -1336,15 +1336,15 @@ handle_event(info, {fwd_connect_received, Sock, ChId, ChanCB}, StateName, #data{
     %% crashing the connection handler.
     case ssh_client_channel:cache_lookup(Cache, ChId) of
         #channel{} = Channel ->
-	    case ssh_connection_sup:start_channel(?role(StateName), ConnectionSup, self(), ChanCB, ChId, [Sock], undefined) of
-		{ok, Pid} ->
-		    ssh_client_channel:cache_update(Cache, Channel#channel{user=Pid}),
-		    gen_tcp:controlling_process(Sock, Pid),
-		    inet:setopts(Sock, [{active,once}]);
-		{error, _Reason} ->
-		    %% Refuse connection; limit handled via {fwd_connect_failed,...}.
-		    gen_tcp:close(Sock)
-	    end;
+            case ssh_connection_sup:start_channel(?role(StateName), ConnectionSup, self(), ChanCB, ChId, [Sock], undefined) of
+                {ok, Pid} ->
+                    ssh_client_channel:cache_update(Cache, Channel#channel{user=Pid}),
+                    gen_tcp:controlling_process(Sock, Pid),
+                    inet:setopts(Sock, [{active,once}]);
+                {error, _Reason} ->
+                    %% Refuse connection; limit handled via {fwd_connect_failed,...}.
+                    gen_tcp:close(Sock)
+            end;
         undefined ->
             gen_tcp:close(Sock)
     end,
@@ -1485,6 +1485,15 @@ handle_packet_part_result({packet_decrypted, DecryptedBytes, EncryptedDataRest, 
     catch
         Class:Reason0:Stacktrace  ->
             Reason = ssh_lib:trim_reason(Reason0),
+            DisconnectCode =
+                case Reason0 of
+                    {error, {mlkem_init_invalid_size, _, _}} ->
+                        ?SSH_DISCONNECT_KEY_EXCHANGE_FAILED;
+                    {error, {mlkem_reply_invalid_size, _, _}} ->
+                        ?SSH_DISCONNECT_KEY_EXCHANGE_FAILED;
+                    _ ->
+                        ?SSH_DISCONNECT_PROTOCOL_ERROR
+                end,
             MsgFun =
                 fun(debug) ->
                         io_lib:format("Bad packet: Decrypted, but can't decode~n~p:~p~n~p",
@@ -1496,7 +1505,7 @@ handle_packet_part_result({packet_decrypted, DecryptedBytes, EncryptedDataRest, 
                                       [{chars_limit, ssh_lib:max_log_len(Ssh0)}])
                 end,
             {Shutdown, D} =
-                ?send_disconnect(?SSH_DISCONNECT_PROTOCOL_ERROR,
+                ?send_disconnect(DisconnectCode,
                                  ?SELECT_MSG(MsgFun),
                                  StateName, D1),
             {stop, Shutdown, D}
@@ -1772,7 +1781,11 @@ set_kex_overload_prefix(Msg = <<?BYTE(Op),_/binary>>, #data{ssh_params=SshParams
 	"diffie-hellman-group" ++ _ ->
 	    <<"dh",Msg/binary>>;
         "mlkem768x25519" ++ _ ->
-	    <<"mlkem",Msg/binary>>;
+            <<"mlkem768x25519",Msg/binary>>;
+        "mlkem768nistp256" ++ _ ->
+            <<"mlkem768nistp256",Msg/binary>>;
+        "mlkem1024nistp384" ++ _ ->
+            <<"mlkem1024nistp384",Msg/binary>>;
 	_ ->
 	    Msg
     end;
