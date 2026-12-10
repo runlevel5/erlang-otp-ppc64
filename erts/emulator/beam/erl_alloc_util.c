@@ -3,7 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * Copyright Ericsson AB 2002-2025. All Rights Reserved.
+ * Copyright Ericsson AB 2002-2026. All Rights Reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -1922,7 +1922,7 @@ ddq_enqueue(ErtsAllctrDDQueue_t *ddq, void *ptr, int cinit)
 	um_refc_ix = erts_atomic32_read_acqb(&ddq->tail.data.um_refc_ix);
 	while (1) {
 	    int tmp_um_refc_ix;
-	    erts_atomic_inc_acqb(&ddq->tail.data.um_refc[um_refc_ix]);
+            erts_atomic_inc_mb(&ddq->tail.data.um_refc[um_refc_ix]);
 	    tmp_um_refc_ix = erts_atomic32_read_acqb(&ddq->tail.data.um_refc_ix);
 	    if (tmp_um_refc_ix == um_refc_ix)
 		break;
