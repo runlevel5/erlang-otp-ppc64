@@ -31,6 +31,8 @@
 -include("ssh_connect.hrl").
 -include("ssh_auth.hrl").
 -include("ssh_test_lib.hrl").
+-include_lib("public_key/include/public_key.hrl").
+-include_lib("stdlib/include/assert.hrl").
 
 %% RFC 3526 Group 14 — 2048-bit MODP prime (generator = 2).
 -define(RFC3526_GROUP14_PRIME,
@@ -58,6 +60,8 @@
          bad_very_long_service_name/1,
          banner_sent_to_client/1,
          banner_not_sent_to_client/1,
+         strict_public_key_wire_decoding/1,
+         public_key_algorithm_binding/1,
          client_handles_keyboard_interactive_0_pwds/1,
          client_handles_banner_keyboard_interactive/1,
          client_info_line/1,
@@ -89,6 +93,8 @@
          gex_client_old_request_noexact/1,
          gex_client_rejects_small_group/1,
          gex_client_rejects_bad_generator/1,
+         gex_client_rejects_even_modulus/1,
+         gex_client_rejects_short_modulus/1,
          gex_server_gex_limit/1,
          lib_match/1,
          lib_no_match/1,
@@ -114,6 +120,9 @@
          service_name_length_too_short/1,
          client_close_after_hello/1,
          channel_close_timeout/1,
+         subsystem_want_reply_success/1,
+         subsystem_want_reply_failure/1,
+         cli_want_reply_failure/1,
          extra_ssh_msg_service_request/1,
          client_guesses_correctly/1,
          client_guesses_incorrectly/1
@@ -133,7 +142,9 @@
                    'ecdh-sha2-nistp521',
                    'ecdh-sha2-nistp384',
                    'ecdh-sha2-nistp256']).
--define(HYBRID_KEX, ['mlkem768x25519-sha256']).
+-define(HYBRID_KEX, ['mlkem768x25519-sha256',
+                     'mlkem768nistp256-sha256',
+                     'mlkem1024nistp384-sha384']).
 
 -define(CIPHERS, ['aes256-ctr','aes192-ctr','aes128-ctr','aes128-cbc','3des-cbc']).
 -define(DEFAULT_CIPHERS, (fun() -> Ciphs = filter_supported(cipher, ?CIPHERS),
@@ -215,6 +226,9 @@ all() ->
      {group,preferred_algorithms},
      {group,client_close_early},
      {group,channel_close},
+     subsystem_want_reply_success,
+     subsystem_want_reply_failure,
+     cli_want_reply_failure,
      {group,alive},
      {group,dh},
      {group,ecdh},
@@ -249,6 +263,8 @@ groups() ->
 		gex_client_old_request_noexact,
                 gex_client_rejects_small_group,
                 gex_client_rejects_bad_generator,
+                gex_client_rejects_even_modulus,
+                gex_client_rejects_short_modulus,
                 kex_strict_negotiated,
                 kex_strict_violation_key_exchange,
                 kex_strict_violation_new_keys,
@@ -267,7 +283,9 @@ groups() ->
      {authentication, [], [client_handles_keyboard_interactive_0_pwds,
                            client_handles_banner_keyboard_interactive,
                            banner_sent_to_client,
-                           banner_not_sent_to_client
+                           banner_not_sent_to_client,
+                           strict_public_key_wire_decoding,
+                           public_key_algorithm_binding
 			  ]},
      {ext_info, [], [no_ext_info_s1,
                      no_ext_info_s2,
@@ -328,7 +346,7 @@ init_per_group(guess, Config) ->
                 end,
             case {filter_supported(kex, KexInput), filter_supported(kex, ?ECDH_KEX)} of
                 {Kex, KexEcdh} when length(Kex) == 1, length(KexEcdh) >= 1, ParentGroup == hybrid ->
-                    %% There is only one hybrid kex supported, we have to fill algorithms with other
+                    %% Fill the list when only one hybrid kex is supported.
                     [{kex, Kex ++ KexEcdh}, {public_key, PubKey} | Config];
                 {Kex, _} when length(Kex) >= 2 ->
                     [{kex, Kex}, {public_key, PubKey} | Config];
@@ -372,7 +390,9 @@ init_per_testcase(TC, Config) when TC == kex_strict_negotiated;
     ssh_test_lib:set_log_level(debug),
     [{saved_log_level, Level} | Config];
 init_per_testcase(TC, Config) when TC == gex_client_rejects_small_group;
-                                   TC == gex_client_rejects_bad_generator ->
+                                   TC == gex_client_rejects_bad_generator;
+                                   TC == gex_client_rejects_even_modulus;
+                                   TC == gex_client_rejects_short_modulus ->
     Config;
 init_per_testcase(TC, Config) when TC == gex_client_init_option_groups ;
 				   TC == gex_client_init_option_groups_moduli_file ;
@@ -864,6 +884,26 @@ gex_client_rejects_small_group(Config) ->
 gex_client_rejects_bad_generator(Config) ->
     %% Valid 2048-bit prime (RFC 3526 group 14), but generator = 1
     gex_client_rejects_group(Config, ?RFC3526_GROUP14_PRIME, 1).
+
+%%% Client rejects a DH GEX group with an even 2048-bit modulus.
+%%% Passes the size and generator checks; crypto would fail on it.
+%%% The logged reason shows that the parity check rejected the group,
+%%% not the fallback for errors from crypto.
+gex_client_rejects_even_modulus(Config) ->
+    ok = gex_client_rejects_group(Config, (1 bsl 2047) + 2, 2),
+    {ok, Events} = ssh_test_lib:get_log_events(
+                     proplists:get_value(log_handler_ref, Config)),
+    true = ssh_test_lib:event_logged(client, Events, "DH GEX invalid prime").
+
+%%% Client rejects a DH GEX group with an odd 2041-bit modulus. The
+%%% modulus occupies 256 bytes, so a size count in whole bytes would
+%%% wrongly report 2048 bits and accept it.
+gex_client_rejects_short_modulus(Config) ->
+    ok = gex_client_rejects_group(Config, (1 bsl 2040) + 1, 2),
+    {ok, Events} = ssh_test_lib:get_log_events(
+                     proplists:get_value(log_handler_ref, Config)),
+    true = ssh_test_lib:event_logged(client, Events,
+                                     "DH GEX group too small: 2041 bits").
 
 gex_client_rejects_group(Config, P, G) ->
     {ok, InitialState} = ssh_trpt_test_lib:exec(listen),
@@ -1403,6 +1443,66 @@ banner_not_sent_to_client(Config) ->
     ssh:stop_daemon(Pid),
 
     Config.
+
+%%%--------------------------------------------------------------------
+strict_public_key_wire_decoding(_Config) ->
+    PublicKey = #'RSAPublicKey'{modulus = 3233, publicExponent = 17},
+    KeyBlob = iolist_to_binary(ssh_message:ssh2_pubkey_encode(PublicKey)),
+    PublicKey = ssh_message:ssh2_pubkey_decode(KeyBlob),
+    ?assertError({badmatch, _},
+                 ssh_message:ssh2_pubkey_decode(<<KeyBlob/binary, 0>>)),
+
+    Signature = <<1, 2, 3>>,
+    SignatureContainer = <<?STRING(<<"rsa-sha2-256">>), ?STRING(Signature)>>,
+    Reply = <<"dh", ?BYTE(?SSH_MSG_KEXDH_REPLY),
+              ?Ebinary(KeyBlob), ?Empint(1), ?Ebinary(SignatureContainer)>>,
+    #ssh_msg_kexdh_reply{public_host_key = PublicKey,
+                         f = 1,
+                         h_sig = {"rsa-sha2-256", Signature}} =
+        ssh_message:decode(Reply),
+
+    BadSignatureContainer = <<SignatureContainer/binary, 0>>,
+    BadReply = <<"dh", ?BYTE(?SSH_MSG_KEXDH_REPLY),
+                 ?Ebinary(KeyBlob), ?Empint(1), ?Ebinary(BadSignatureContainer)>>,
+    ?assertError(function_clause, ssh_message:decode(BadReply)).
+
+%%%--------------------------------------------------------------------
+public_key_algorithm_binding(Config) ->
+    User = "foo",
+    UserDir = ssh_test_lib:user_dir(Config),
+    {ok, PrivateKey} =
+        ssh_file:user_key('rsa-sha2-256', [{user_dir, UserDir}]),
+    PublicKey = ssh_file:extract_public_key(PrivateKey),
+    KeyBlob = iolist_to_binary(ssh_message:ssh2_pubkey_encode(PublicKey)),
+    Options = ssh_options:handle_options(server,
+                                         [{user_dir, UserDir},
+                                          {auth_methods, "publickey"}]),
+    Ssh = #ssh{opts = Options,
+               userauth_supported_methods = "publickey"},
+    SessionId = <<"test-session-id">>,
+
+    ValidRequest = signed_public_key_request(User, SessionId,
+                                             'rsa-sha2-256', 'rsa-sha2-256',
+                                             KeyBlob, PrivateKey),
+    ?assertMatch({authorized, User, {#ssh_msg_userauth_success{}, _}},
+                 ssh_auth:handle_userauth_request(ValidRequest, SessionId, Ssh)),
+
+    KeyMismatch = signed_public_key_request(User, SessionId,
+                                            'ecdsa-sha2-nistp256',
+                                            'ecdsa-sha2-nistp256',
+                                            KeyBlob, PrivateKey),
+    ?assertMatch({not_authorized, {User, undefined},
+                  {#ssh_msg_userauth_failure{}, _}},
+                 ssh_auth:handle_userauth_request(KeyMismatch, SessionId, Ssh)),
+
+    SignatureMismatch = signed_public_key_request(User, SessionId,
+                                                  'rsa-sha2-256',
+                                                  'rsa-sha2-512',
+                                                  KeyBlob, PrivateKey),
+    ?assertMatch({not_authorized, {User, undefined},
+                  {#ssh_msg_userauth_failure{}, _}},
+                 ssh_auth:handle_userauth_request(SignatureMismatch,
+                                                  SessionId, Ssh)).
 
 %%%--------------------------------------------------------------------
 client_info_line(Config) ->
@@ -2294,6 +2394,29 @@ client_guesses_incorrectly(Config) ->
 %%%==== Internal functions ========================================
 %%%================================================================
 
+signed_public_key_request(User, SessionId, OuterAlg, InnerAlg,
+                          KeyBlob, PrivateKey) ->
+    UserBin = unicode:characters_to_binary(User),
+    OuterAlgBin = atom_to_binary(OuterAlg, latin1),
+    InnerAlgBin = atom_to_binary(InnerAlg, latin1),
+    SignedData = <<?STRING(SessionId),
+                   ?BYTE(?SSH_MSG_USERAUTH_REQUEST),
+                   ?STRING(UserBin),
+                   ?STRING(<<"ssh-connection">>),
+                   ?STRING(<<"publickey">>),
+                   ?BYTE(?TRUE),
+                   ?STRING(OuterAlgBin),
+                   ?STRING(KeyBlob)>>,
+    Signature = ssh_transport:sign(SignedData, ssh_transport:sha(OuterAlg),
+                                   PrivateKey),
+    SignatureContainer = <<?STRING(InnerAlgBin), ?STRING(Signature)>>,
+    #ssh_msg_userauth_request{user = User,
+                              service = "ssh-connection",
+                              method = "publickey",
+                              data = <<?BYTE(?TRUE),
+                                       ?STRING(OuterAlgBin),
+                                       ?STRING(KeyBlob),
+                                       ?STRING(SignatureContainer)>>}.
 chk_pref_algs(Config,
               ExpectedKex,
               ExpectedCiphers,
@@ -2342,7 +2465,7 @@ to_lists(L) -> lists:map(fun erlang:atom_to_list/1, L).
 
 %%%---- init_suite and end_suite ---------------------------------------	
 start_apps(Config) ->
-    catch ssh:stop(),
+    ?OLD_CATCH(ssh:stop()),
     ok = ssh:start(),
     Config.
 
@@ -2465,6 +2588,97 @@ get_kex_variant_ops(ecdh) ->
 get_kex_variant_ops(hybrid) ->
     [{send, ssh_msg_kex_hybrid_init},
      {match, #ssh_msg_kex_hybrid_reply{_='_'}, receive_msg}].
+
+%% RFC 4254 section 5.4: channel status is sent only when requested.
+subsystem_want_reply_success(Config0) ->
+    Echo = <<"subsystem data">>,
+    Config = start_std_daemon(Config0, [{subsystems,
+                                        [{"echo", {ssh_echo_server, [byte_size(Echo)]}}]}]),
+    Channel = 7,
+    try
+        lists:foreach(
+          fun(WantReply) ->
+                  %% The echo proves startup succeeded. An unsolicited status
+                  %% would arrive before the echo and fail the match.
+                  check_subsystem_reply(
+                    Config, Channel, <<"echo">>, WantReply,
+                    #ssh_msg_channel_success{recipient_channel = Channel},
+                    [{send, #ssh_msg_channel_data{recipient_channel = '$server_channel',
+                                                  data = Echo}},
+                     {match, #ssh_msg_channel_data{recipient_channel = Channel,
+                                                   data = Echo}, receive_msg},
+                     {match, #ssh_msg_channel_eof{recipient_channel = Channel}, receive_msg},
+                     {match, #ssh_msg_channel_close{recipient_channel = Channel}, receive_msg},
+                     {send, #ssh_msg_channel_close{recipient_channel = '$server_channel'}}])
+          end, [true, false])
+    after
+        stop_std_daemon(Config)
+    end.
+
+subsystem_want_reply_failure(Config) ->
+    Channel = 7,
+    lists:foreach(
+      fun(WantReply) ->
+              %% The close reply follows processing of the subsystem request
+              %% on the same channel, so an unsolicited failure is observable.
+              check_subsystem_reply(
+                Config, Channel, <<"unknown-subsystem">>, WantReply,
+                #ssh_msg_channel_failure{recipient_channel = Channel},
+                [{send, #ssh_msg_channel_close{recipient_channel = '$server_channel'}},
+                 {match, #ssh_msg_channel_close{recipient_channel = Channel}, receive_msg}])
+      end, [true, false]).
+
+cli_want_reply_failure(Config0) ->
+    %% With no cli, each cli request fails. The failure must only be
+    %% sent when the client asked for a reply (RFC 4254 5.4).
+    Config = start_std_daemon(Config0, [{ssh_cli, no_cli}]),
+    Channel = 7,
+    Requests = [{"exec", <<?STRING(<<"1+1.">>)>>},
+                {"shell", <<>>},
+                {"pty-req", <<?STRING(<<"vt100">>), ?UINT32(80), ?UINT32(24),
+                              ?UINT32(0), ?UINT32(0), ?UINT32(0)>>},
+                {"env", <<?STRING(<<"VAR">>), ?STRING(<<"value">>)>>}],
+    try
+        [check_channel_request_reply(
+           Config, Channel, Type, Data, WantReply,
+           #ssh_msg_channel_failure{recipient_channel = Channel},
+           [{send, #ssh_msg_channel_close{recipient_channel = '$server_channel'}},
+            {match, #ssh_msg_channel_close{recipient_channel = Channel}, receive_msg}])
+         || {Type, Data} <- Requests,
+            WantReply <- [true, false]],
+        ok
+    after
+        stop_std_daemon(Config)
+    end.
+
+check_subsystem_reply(Config, Channel, Name, WantReply, Reply, ChannelOps) ->
+    check_channel_request_reply(Config, Channel, "subsystem", <<?STRING(Name)>>,
+                                WantReply, Reply, ChannelOps).
+
+check_channel_request_reply(Config, Channel, Type, Data, WantReply, Reply, ChannelOps) ->
+    {ok, AfterKex} = connect_and_kex(Config),
+    {User, Pwd} = server_user_password(Config),
+    {ok, _} =
+        ssh_trpt_test_lib:exec(
+          [{send, #ssh_msg_service_request{name = "ssh-userauth"}},
+           {match, #ssh_msg_service_accept{name = "ssh-userauth"}, receive_msg},
+           {send, #ssh_msg_userauth_request{user = User,
+                                           service = "ssh-connection",
+                                           method = "password",
+                                           data = <<?BOOLEAN(?FALSE),
+                                                    ?STRING(unicode:characters_to_binary(Pwd))>>}},
+           {match, #ssh_msg_userauth_success{}, receive_msg},
+           {send, ssh_connection:channel_open_msg("session", Channel, 65536, 32768, <<>>)},
+           {match, #ssh_msg_channel_open_confirmation{recipient_channel = Channel,
+                                                      sender_channel = '$server_channel',
+                                                      _ = '_'}, receive_msg},
+           {send, #ssh_msg_channel_request{recipient_channel = '$server_channel',
+                                           request_type = Type,
+                                           want_reply = WantReply,
+                                           data = Data}}] ++
+              [{match, Reply, receive_msg} || WantReply] ++ ChannelOps ++ [close_socket],
+          AfterKex),
+    ok.
 
 channel_close_timeout(Config) ->
     {User,_Pwd} = server_user_password(Config),

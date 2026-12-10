@@ -21,6 +21,38 @@ limitations under the License.
 -->
 # Public_Key Release Notes
 
+## Public_Key 1.21.10
+
+### Fixed Bugs and Malfunctions
+
+- Hardening of public_key:pkix_verify_hostname_match_fun(https) that now applies stricter wildcard rules when matching a certificate's DNS
+  name against a host name.
+  To make sure it complies with RFC 6125 #6.4.3, which HTTP refers to through RFC 9110 #4.3.4.
+
+  Own Id: OTP-20575 Aux Id: [PR-12292]
+
+- `public_key:pkix_path_validation/3` now intersects the permitted name constraints of all CA certificates in a chain as required by RFC 5280. Previously, when a CA permitted several subtrees of the same name type and a subordinate CA permitted only some of them, the subtrees the subordinate CA dropped were still accepted, so the subordinate CA could issue certificates for names it was constrained out of. This affected DNS name, email address and URI name constraints, and therefore also certificate verification in `ssl`.
+  
+  Chains in which a subordinate CA narrows a subtree permitted by a CA above it, for example from `example.com` to `host.example.com`, are now accepted; they were previously rejected. A certificate with an empty subject is no longer checked against directory name constraints, as RFC 5280 specifies; its subject alternative names are still checked.
+  
+  The bug has existed since OTP R13B03.
+
+  Own Id: OTP-20581 Aux Id: [PR-12309], [CVE-2026-129343], GHSA-c27v-55x7-wfvf
+
+- The signature algorithm identifier of a certificate, CRL or OCSP response is now checked against the public key of the signer, and for certificates and CRLs it must also equal the signature algorithm in the signed part. Previously a
+  certificate issued by an ML-DSA, SLH-DSA or EdDSA key could be presented with a different signature algorithm than the one it was signed with, so that the `signature_algs_cert` and `signature_algs` options of `ssl` did not restrict the accepted parameter sets as intended in TLS 1.3. Such certificates, CRLs and OCSP responses are now rejected.
+  
+  `public_key:pkix_sign/2` now raises an error exception with reason `{badarg, SignatureAlgorithm}` if the signature
+    algorithm in the `#'OTPTBSCertificate'{}` record cannot be used with the signing key.
+
+  Own Id: OTP-20597 Aux Id: [PR-12321], [CVE-2026-130425], GHSA-89j7-9chq-5cc9
+
+[PR-12292]: https://github.com/erlang/otp/pull/12292
+[PR-12309]: https://github.com/erlang/otp/pull/12309
+[CVE-2026-129343]: https://nvd.nist.gov/vuln/detail/2026-129343
+[PR-12321]: https://github.com/erlang/otp/pull/12321
+[CVE-2026-130425]: https://nvd.nist.gov/vuln/detail/2026-130425
+
 ## Public_Key 1.21.9
 
 ### Fixed Bugs and Malfunctions
@@ -189,6 +221,38 @@ limitations under the License.
 [PR-10033]: https://github.com/erlang/otp/pull/10033
 [PR-10839]: https://github.com/erlang/otp/pull/10839
 [PR-10993]: https://github.com/erlang/otp/pull/10993
+
+## Public_Key 1.20.3.7
+
+### Fixed Bugs and Malfunctions
+
+- Correct decoding of mldsa expanded key only
+
+  Own Id: OTP-20499 Aux Id: [PR-11849]
+
+[PR-11849]: https://github.com/erlang/otp/pull/11849
+
+## Public_Key 1.20.3.6
+
+### Fixed Bugs and Malfunctions
+
+- Enforce the RFC 5280 basic-constraints CA checks for X.509 version 1 and version 2 certificates during certificate path validation. A v1/v2 certificate carries no extensions and therefore no
+  basicConstraints, so it must never be accepted as a CA; such a certificate is now rejected in issuer position with {bad_cert, missing_basic_constraint} while remaining valid as a leaf. This closes the version-1 path left uncovered by the earlier CVE-2026-42789 fix.
+
+  Own Id: OTP-20423 Aux Id: [PR-11727], [CVE-2026-42789]
+
+[PR-11727]: https://github.com/erlang/otp/pull/11727
+[CVE-2026-42789]: https://nvd.nist.gov/vuln/detail/2026-42789
+
+## Public_Key 1.20.3.5
+
+### Fixed Bugs and Malfunctions
+
+- Handle that policy qualifiers are optional.
+
+  Own Id: OTP-20393 Aux Id: [PR-11630]
+
+[PR-11630]: https://github.com/erlang/otp/pull/11630
 
 ## Public_Key 1.20.3.4
 
@@ -421,6 +485,28 @@ limitations under the License.
 [PR-9677]: https://github.com/erlang/otp/pull/9677
 [PR-9670]: https://github.com/erlang/otp/pull/9670
 [PR-9774]: https://github.com/erlang/otp/pull/9774
+
+## Public_Key 1.17.1.7
+
+### Fixed Bugs and Malfunctions
+
+- Enforce the RFC 5280 basic-constraints CA checks for X.509 version 1 and version 2 certificates during certificate path validation. A v1/v2 certificate carries no extensions and therefore no
+  basicConstraints, so it must never be accepted as a CA; such a certificate is now rejected in issuer position with {bad_cert, missing_basic_constraint} while remaining valid as a leaf. This closes the version-1 path left uncovered by the earlier CVE-2026-42789 fix.
+
+  Own Id: OTP-20423 Aux Id: [PR-11727], [CVE-2026-42789]
+
+[PR-11727]: https://github.com/erlang/otp/pull/11727
+[CVE-2026-42789]: https://nvd.nist.gov/vuln/detail/2026-42789
+
+## Public_Key 1.17.1.6
+
+### Fixed Bugs and Malfunctions
+
+- Align moduli and pubkey_moduli.hrl to state on OTP-28 and newer.
+
+  Own Id: OTP-20367 Aux Id: [PR-11574]
+
+[PR-11574]: https://github.com/erlang/otp/pull/11574
 
 ## Public_Key 1.17.1.5
 

@@ -72,6 +72,12 @@
          tls_client_closes_socket/1,
          tls_closed_in_active_once/0,
          tls_closed_in_active_once/1,
+         tls_closed_in_passive_recv/0,
+         tls_closed_in_passive_recv/1,
+         tls_closed_in_passive_active_once/0,
+         tls_closed_in_passive_active_once/1,
+         tls_closed_in_passive_send/0,
+         tls_closed_in_passive_send/1,
          tls_password_incorrect/0,
          tls_password_incorrect/1,
          tls_password_correct/0,
@@ -120,12 +126,16 @@
          signature_algs/1,
          tls_reject_unoffered_cipher_suite/0,
          tls_reject_unoffered_cipher_suite/1,
+         tls_reject_unoffered_signature_algorithm/0,
+         tls_reject_unoffered_signature_algorithm/1,
          tls_reject_unoffered_alpn/0,
          tls_reject_unoffered_alpn/1,
          tls13_reject_missing_key_share/0,
          tls13_reject_missing_key_share/1,
          tls13_reject_unoffered_key_share_group/0,
          tls13_reject_unoffered_key_share_group/1,
+         tls_reject_non_null_compression/0,
+         tls_reject_non_null_compression/1,
          tls_reject_unsolicited_alpn/0,
          tls_reject_unsolicited_alpn/1,
          tls13_reject_unsolicited_psk/0,
@@ -135,7 +145,9 @@
          tls13_reject_unadvertised_alpn/0,
          tls13_reject_unadvertised_alpn/1,
          tls_reject_non_null_compression/0,
-         tls_reject_non_null_compression/1
+         tls_reject_non_null_compression/1,
+         tls_reject_unauthenticated_ecdhe_rsa/0,
+         tls_reject_unauthenticated_ecdhe_rsa/1
         ]).
 
 %% Apply export
@@ -220,6 +232,9 @@ api_tests() ->
      tls_password_badarg,
      tls_client_closes_socket,
      tls_closed_in_active_once,
+     tls_closed_in_passive_recv,
+     tls_closed_in_passive_active_once,
+     tls_closed_in_passive_send,
      tls_reset_in_active_once,
      tls_tcp_msg,
      tls_tcp_msg_big,
@@ -234,7 +249,8 @@ api_tests() ->
      transport_close,
      emulated_options,
      accept_pool,
-     reuseaddr
+     reuseaddr,
+     signature_algs
     ].
 
 seq_test() ->
@@ -242,16 +258,19 @@ seq_test() ->
 
 rogue_server_tests() ->
     [tls_reject_unoffered_cipher_suite,
+     tls_reject_unoffered_signature_algorithm,
      tls_reject_unoffered_alpn,
-     tls_reject_unsolicited_alpn,
-     tls_reject_non_null_compression].
+     tls_reject_non_null_compression,
+     tls_reject_unauthenticated_ecdhe_rsa].
 
 %% Rogue server tests that need TLS-1.3, the group is set up and skipped
 %% in the same way as the 'tlsv1.3' group, see init_per_group/2.
 rogue_server_tests_1_3() ->
     [tls13_reject_unsolicited_psk,
      tls13_reject_missing_key_share,
-     tls13_reject_unoffered_key_share_group].
+     tls13_reject_unoffered_key_share_group,
+     tls13_reject_unsolicited_alpn,
+     tls13_reject_unadvertised_alpn].
 
 init_per_suite(Config0) ->
     catch application:stop(crypto),
@@ -705,6 +724,50 @@ tls_closed_in_active_once(Config) when is_list(Config) ->
     ok = Result.
 
 %%--------------------------------------------------------------------
+tls_closed_in_passive_recv() ->
+    [{doc, "The peer sends data and a TCP FIN without close_notify while the"
+      " socket, with {exit_on_close, false}, is passive and no recv is"
+      " pending. Test that ssl:recv/3 then returns the data followed by"
+      " {error, closed}."}].
+
+tls_closed_in_passive_recv(Config) when is_list(Config) ->
+    {Socket, Server} = tls_closed_in_passive_setup(Config),
+    Result = tls_closed_in_passive_recv_loop(Socket, []),
+    tls_closed_in_passive_cleanup(Socket, Server),
+    {ok, "Hej"} = Result.
+
+%%--------------------------------------------------------------------
+tls_closed_in_passive_active_once() ->
+    [{doc, "The peer sends data and a TCP FIN without close_notify while the"
+      " socket, with {exit_on_close, false}, is passive and no recv is"
+      " pending. Test that {active, once} then delivers the data followed by"
+      " ssl_closed."}].
+
+tls_closed_in_passive_active_once(Config) when is_list(Config) ->
+    {Socket, Server} = tls_closed_in_passive_setup(Config),
+    Result = tls_closed_in_passive_active_once_loop(Socket, []),
+    tls_closed_in_passive_cleanup(Socket, Server),
+    {ok, "Hej"} = Result.
+
+%%--------------------------------------------------------------------
+tls_closed_in_passive_send() ->
+    [{doc, "The peer sends data and a TCP FIN without close_notify while the"
+      " socket, with {exit_on_close, false}, is passive and no recv is"
+      " pending. Test that data can still be sent to the half-closed peer,"
+      " and that ssl:recv/3 then returns the data followed by"
+      " {error, closed}."}].
+
+tls_closed_in_passive_send(Config) when is_list(Config) ->
+    {Socket, Server} = tls_closed_in_passive_setup(Config),
+    ok = ssl:send(Socket, "Hopp"),
+    Server ! {self(), recv, 4},
+    PeerResult = receive {Server, R} -> R end,
+    Result = tls_closed_in_passive_recv_loop(Socket, []),
+    tls_closed_in_passive_cleanup(Socket, Server),
+    {ok, "Hopp"} = PeerResult,
+    {ok, "Hej"} = Result.
+
+%%--------------------------------------------------------------------
 tls_monitor_listener() ->
     [{doc, "Check that TLS server processes are shutdown when listener socket is closed."
       "Note that individual already established connections may live longer."}].
@@ -878,6 +941,45 @@ tls_reject_unoffered_cipher_suite(Config) when is_list(Config) ->
     rogue_server_illegal_parameter(cipher_suite, ClientOpts).
 
 %%--------------------------------------------------------------------
+tls_reject_unoffered_signature_algorithm() ->
+    [{doc, "An on-path attacker, or a server that ignores the client's "
+      "signature_algorithms, signs the TLS-1.2 ServerKeyExchange with a "
+      "hash/signature algorithm the client never offered (MD5 or SHA-1 "
+      "with RSA, neither of which is in the default signature_algs). RFC "
+      "5246 7.4.1.4.1 and RFC 9155 sec 5: the client must abort with a "
+      "fatal illegal_parameter alert, and must do so before it verifies the "
+      "signature. Regression test for the pre TLS-1.3 client ServerKeyExchange "
+      "signature algorithm check."}].
+tls_reject_unoffered_signature_algorithm(Config) when is_list(Config) ->
+    %% The attacker sends a Certificate the client trusts and an offered
+    %% ECDHE_RSA suite, so the ServerKeyExchange signature algorithm is the
+    %% only thing that can cause the rejection. The signature itself is
+    %% random: a client without the check would instead fail later with
+    %% decrypt_error, so the expected alert tells the two apart.
+    ClientOpts = [{ciphers, [?ALPN_TEST_SUITE_MAP]}
+                  | ssl_test_lib:ssl_options(client_rsa_verify_opts, Config)],
+    ServerOpts = ssl_test_lib:ssl_options(server_rsa_opts, Config),
+    %% Send the full chain (peer and intermediate) as a real server would.
+    Pem = fun(Key) ->
+                  [Der || {'Certificate', Der, _} <-
+                              ssl_test_lib:pem_to_der(proplists:get_value(Key, ServerOpts))]
+          end,
+    CertDers = Pem(certfile) ++ Pem(cacertfile),
+    %% Check every variant before failing, so all accepted variants are reported.
+    Failures = [Reason || HashSign <- [{?MD5, ?RSA}, {?SHA, ?RSA}],
+                          Reason <- try rogue_server_alert({ecdhe_rsa_signature_algorithm,
+                                                            HashSign, CertDers},
+                                                           ClientOpts, illegal_parameter) of
+                                        ok -> []
+                                    catch
+                                        exit:{test_case_failed, R} -> [R]
+                                    end],
+    case Failures of
+        [] -> ok;
+        _ -> ct:fail(Failures)
+    end.
+
+%%--------------------------------------------------------------------
 tls_reject_unoffered_alpn() ->
     [{doc, "An on-path attacker forges a TLS-1.2 ServerHello whose ALPN "
       "extension selects a protocol the client never advertised. A correct "
@@ -924,6 +1026,35 @@ tls_reject_non_null_compression(Config) when is_list(Config) ->
                   | ssl_test_lib:ssl_options(client_rsa_verify_opts, Config)],
     rogue_server_illegal_parameter(compression, ClientOpts).
 
+%%--------------------------------------------------------------------
+tls_reject_unauthenticated_ecdhe_rsa() ->
+    [{doc, "An on-path attacker answers a TLS-1.2 client with an *offered* "
+      "ECDHE_RSA cipher suite but sends no Certificate message and an "
+      "unsigned ServerKeyExchange, i.e. anonymous ECDH presented as an "
+      "authenticated suite. The client must abort the handshake with a fatal "
+      "alert; it must not send ClientKeyExchange, as that would complete the "
+      "handshake without any server authentication, bypassing verify_peer, "
+      "the trust store and hostname checking. Covers both an absent signature "
+      "and an explicit anonymous signature algorithm with an empty signature."}].
+tls_reject_unauthenticated_ecdhe_rsa(Config) when is_list(Config) ->
+    %% verify_peer with proper cacerts, and an offered ECDHE_RSA suite echoed by
+    %% the attacker, so the ServerKeyExchange signature check is the only thing
+    %% standing between the client and a server-authentication bypass.
+    ClientOpts = [{ciphers, [?ALPN_TEST_SUITE_MAP]}
+                  | ssl_test_lib:ssl_options(client_rsa_verify_opts, Config)],
+    %% Check every variant before failing, so all accepted variants are reported.
+    Failures = [Reason || Kind <- [ecdhe_rsa_no_cert_no_sig,
+                                   ecdhe_rsa_no_cert_anon_sig],
+                          Reason <- try rogue_server_reject(Kind, ClientOpts) of
+                                        ok -> []
+                                    catch
+                                        exit:{test_case_failed, R} -> [R]
+                                    end],
+    case Failures of
+        [] -> ok;
+        _ -> ct:fail(Failures)
+    end.
+
 %% Drive a real ssl client against a raw-TCP attacker that hand-forges a
 %% TLS-1.2 server flight, and assert the client aborts with illegal_parameter.
 rogue_server_illegal_parameter(Kind, ClientOpts) ->
@@ -958,6 +1089,38 @@ rogue_server_alert(Kind, ClientOpts, ExpectedAlert) ->
                     "handshake (msg type ~p) instead of alerting", [MsgType]);
         _ ->
             ok
+    end.
+
+%% Like rogue_server_illegal_parameter/2, but any fatal alert is accepted: the
+%% essential property is that the client aborts and never continues the
+%% handshake towards an unauthenticated server.
+rogue_server_reject(Kind, ClientOpts) ->
+    {ok, LSock} = gen_tcp:listen(0, [binary, {active, false},
+                                     {reuseaddr, true}, {packet, 0}]),
+    {ok, Port} = inet:port(LSock),
+    Parent = self(),
+    Attacker = spawn_link(fun() -> Parent ! {attacker, run_rogue_server(LSock, Kind)} end),
+    Opts = [{versions, ['tlsv1.2']}, {active, false},
+            {server_name_indication, disable} | ClientOpts],
+    Result = ssl:connect("localhost", Port, Opts, 5000),
+    gen_tcp:close(LSock),
+    Observed = receive {attacker, O} -> O after 5000 -> unlink(Attacker), timeout end,
+    ct:log("~p: ssl:connect returned: ~p~nattacker observed: ~p",
+           [Kind, Result, Observed]),
+    case Observed of
+        {client_handshake, MsgType} ->
+            ct:fail("~p: client accepted the unauthenticated server flight and "
+                    "continued the handshake (msg type ~p); ssl:connect "
+                    "returned ~p", [Kind, MsgType, Result]);
+        _ ->
+            ok
+    end,
+    case Result of
+        {error, {tls_alert, _}} ->
+            ok;
+        Other ->
+            ct:fail("~p: expected a fatal alert, client returned ~p "
+                    "(attacker observed ~p)", [Kind, Other, Observed])
     end.
 
 %% ---- Raw-TCP attacker: forges the TLS-1.2 server flight --------------------
@@ -999,7 +1162,44 @@ rogue_server_flight(compression) ->
     %% ServerHello echoing an *offered* cipher suite but with a non-null
     %% legacy_compression_method (1). Must be rejected with illegal_parameter.
     SH = rogue_server_hello_bad_compression(?ALPN_TEST_SUITE_BIN),
-    rogue_record(?HANDSHAKE, SH).
+    rogue_record(?HANDSHAKE, SH);
+rogue_server_flight(ecdhe_rsa_no_cert_no_sig) ->
+    %% ServerHello echoing the offered ECDHE_RSA suite, *no* Certificate, a
+    %% ServerKeyExchange with ECDH parameters but no signature at all, and
+    %% ServerHelloDone. A client that authenticates the server must reject this
+    %% instead of replying with ClientKeyExchange.
+    rogue_unauthenticated_ecdhe_flight(<<>>);
+rogue_server_flight(ecdhe_rsa_no_cert_anon_sig) ->
+    %% As above, but the ServerKeyExchange carries a TLS-1.2
+    %% SignatureAndHashAlgorithm of {sha256, anonymous} and an empty signature.
+    rogue_unauthenticated_ecdhe_flight(<<?SHA256, ?ANON, 0:16>>);
+rogue_server_flight({ecdhe_rsa_signature_algorithm, {Hash, Sign}, CertDers}) ->
+    %% ServerHello echoing the offered ECDHE_RSA suite, a Certificate the
+    %% client trusts, and a ServerKeyExchange whose SignatureAndHashAlgorithm
+    %% names an algorithm the client did not offer. The signature itself is
+    %% random: a client that checks the algorithm first aborts with
+    %% illegal_parameter, one that goes on to verify the signature aborts
+    %% with decrypt_error instead.
+    rogue_ecdhe_flight(rogue_certificate(CertDers),
+                       <<Hash, Sign, 256:16, (crypto:strong_rand_bytes(256))/binary>>).
+
+rogue_unauthenticated_ecdhe_flight(SignaturePart) ->
+    rogue_ecdhe_flight(<<>>, SignaturePart).
+
+rogue_ecdhe_flight(CertificateMsg, SignaturePart) ->
+    SH = rogue_server_hello(?ALPN_TEST_SUITE_BIN, <<>>),
+    {Pub, _Priv} = crypto:generate_key(ecdh, x25519),
+    %% ECParameters: curve_type = named_curve (3), namedcurve = x25519;
+    %% followed by the ECPoint (opaque<1..2^8-1>).
+    Params = <<?NAMED_CURVE, ?TLS13_GROUP_X25519:16, (byte_size(Pub)), Pub/binary>>,
+    SKE = rogue_handshake(?SERVER_KEY_EXCHANGE, <<Params/binary, SignaturePart/binary>>),
+    SHD = rogue_handshake(?SERVER_HELLO_DONE, <<>>),
+    rogue_record(?HANDSHAKE, <<SH/binary, CertificateMsg/binary, SKE/binary, SHD/binary>>).
+
+%% Certificate handshake message holding the given DER certificates.
+rogue_certificate(CertDers) ->
+    Certs = << <<(byte_size(Der)):24, Der/binary>> || Der <- CertDers >>,
+    rogue_handshake(?CERTIFICATE, <<(byte_size(Certs)):24, Certs/binary>>).
 
 rogue_observe(Sock) ->
     case rogue_read_record(Sock) of
@@ -2097,7 +2297,10 @@ tls_password_badarg(Config) when is_list(Config) ->
 signature_algs() ->
     [{doc, "Check that listing of signature algorithms for different version and configure combinations"}].
 signature_algs(Config) when is_list(Config) ->
-    true = [] =/= [Alg || Alg <- ssl:signature_algs(default, 'tlsv1.3'), is_tuple(Alg)],
+    %% The default list holds scheme atoms only, legacy {Hash, Sign} tuples
+    %% would duplicate wire values that the scheme atoms already cover.
+    true = [] =/= ssl:signature_algs(default, 'tlsv1.3'),
+    true = [] == [Alg || Alg <- ssl:signature_algs(default, 'tlsv1.3'), is_tuple(Alg)],
     true = [] == [Alg || Alg <- ssl:signature_algs(exclusive, 'tlsv1.3'), is_tuple(Alg)],
     true = ssl:signature_algs(exclusive, 'tlsv1.3') =/=  ssl:signature_algs(exclusive, 'tlsv1.2'),
     true = length(ssl:signature_algs(default, 'tlsv1.2')) <
@@ -2106,13 +2309,13 @@ signature_algs(Config) when is_list(Config) ->
     true = lists:member(rsa_pkcs1_sha512, TLS_1_3_All) andalso (not lists:member({sha512, rsa}, TLS_1_3_All)),
     true = lists:member(rsa_pkcs1_sha384, TLS_1_3_All) andalso (not lists:member({sha384, rsa}, TLS_1_3_All)),
     true = lists:member(rsa_pkcs1_sha256, TLS_1_3_All) andalso (not lists:member({sha256, rsa}, TLS_1_3_All)),
-    true = lists:member(rsa_pkcs1_sha, TLS_1_3_All) andalso (not lists:member({sha, rsa}, TLS_1_3_All)),
+    true = lists:member(rsa_pkcs1_sha1, TLS_1_3_All) andalso (not lists:member({sha, rsa}, TLS_1_3_All)),
     true = lists:member(ecdsa_sha1, TLS_1_3_All) andalso (not lists:member({sha, ecdsa}, TLS_1_3_All)),
     TLS_1_2_All = ssl:signature_algs(all, 'tlsv1.2'),
     true = (not lists:member(rsa_pkcs1_sha512, TLS_1_2_All)) andalso lists:member({sha512, rsa}, TLS_1_2_All),
     true = (not lists:member(rsa_pkcs1_sha384, TLS_1_2_All)) andalso lists:member({sha384, rsa}, TLS_1_2_All),
     true = (not lists:member(rsa_pkcs1_sha256, TLS_1_2_All)) andalso lists:member({sha256, rsa}, TLS_1_2_All),
-    true = (not lists:member(rsa_pkcs1_sha, TLS_1_2_All)) andalso lists:member({sha, rsa}, TLS_1_2_All),
+    true = (not lists:member(rsa_pkcs1_sha1, TLS_1_2_All)) andalso lists:member({sha, rsa}, TLS_1_2_All),
     true = (not lists:member(ecdsa_sha1, TLS_1_2_All)) andalso lists:member({sha, ecdsa}, TLS_1_2_All),
     All = ssl_cipher:signature_schemes_1_2(ssl:signature_algs(default, 'tlsv1.3')),
     true = length(All) == length(lists:uniq(All)).
@@ -2204,6 +2407,68 @@ tls_closed_in_active_once_loop(Socket) ->
             end;
         {error, closed} ->
             {error, ssl_setopt_failed}
+    end.
+
+%% Returns a passive client socket with {exit_on_close, false} whose peer has
+%% sent "Hej" and then a TCP FIN without close_notify, with the close already
+%% received by the connection process while no recv was pending. The peer
+%% can still read: send it {From, recv, Length} and it replies
+%% {Peer, ssl:recv/3 result}.
+tls_closed_in_passive_setup(Config) ->
+    ClientOpts = ssl_test_lib:ssl_options(client_rsa_opts, Config),
+    ServerOpts = ssl_test_lib:ssl_options(server_rsa_opts, Config),
+    {_ClientNode, _ServerNode, Hostname} = ssl_test_lib:run_where(Config),
+    {ok, Listen} = ssl:listen(0, [{active, false}, {mode, list} | ServerOpts]),
+    {ok, {_, Port}} = ssl:sockname(Listen),
+    Self = self(),
+    Server = spawn_link(
+               fun() ->
+                       {ok, TSocket} = ssl:transport_accept(Listen),
+                       {ok, ServerSocket} = ssl:handshake(TSocket),
+                       ok = ssl:send(ServerSocket, "Hej"),
+                       ok = ssl:shutdown(ServerSocket, write),
+                       Self ! {self(), peer_closed},
+                       tls_closed_in_passive_peer(ServerSocket, Listen)
+               end),
+    {ok, Socket} = ssl:connect(Hostname, Port, [{active, false}, {mode, list},
+                                                {exit_on_close, false} | ClientOpts]),
+    receive {Server, peer_closed} -> ok end,
+    ct:sleep(?SLEEP),
+    {Socket, Server}.
+
+tls_closed_in_passive_peer(Socket, Listen) ->
+    receive
+        {From, recv, Length} ->
+            From ! {self(), ssl:recv(Socket, Length, 2000)},
+            tls_closed_in_passive_peer(Socket, Listen);
+        stop ->
+            ssl:close(Listen)
+    end.
+
+tls_closed_in_passive_cleanup(Socket, Server) ->
+    ssl:close(Socket),
+    unlink(Server),
+    Server ! stop.
+
+tls_closed_in_passive_recv_loop(Socket, Acc) ->
+    case ssl:recv(Socket, 0, 2000) of
+        {ok, Data} ->
+            tls_closed_in_passive_recv_loop(Socket, Acc ++ Data);
+        {error, closed} ->
+            {ok, Acc};
+        Other ->
+            {Other, Acc}
+    end.
+
+tls_closed_in_passive_active_once_loop(Socket, Acc) ->
+    ok = ssl:setopts(Socket, [{active, once}]),
+    receive
+        {ssl, Socket, Data} ->
+            tls_closed_in_passive_active_once_loop(Socket, Acc ++ Data);
+        {ssl_closed, Socket} ->
+            {ok, Acc}
+    after 2000 ->
+            {no_ssl_closed, Acc}
     end.
 
 receive_msg(_) ->

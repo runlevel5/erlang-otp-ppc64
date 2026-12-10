@@ -23,6 +23,113 @@ limitations under the License.
 
 This document describes the changes made to the Compiler application.
 
+## Compiler 10.0.9
+
+### Fixed Bugs and Malfunctions
+
+- Disambiguates documentation generation for the callback and function.
+  
+  Given this module:
+  
+  ```erlang
+  -module(foo).
+  -export([foo/1]).
+  
+  -doc "Foos the module foo".
+  -callback foo(CallbackParam :: term()) -> term().
+  
+  -doc "Foos a generic foo".
+  -spec foo(FuncParam :: term()) -> term().
+  foo(FuncParam) -> ok.
+  ```
+  
+  The compiler should generate the following documentation (EEP-48):
+  
+  ```erlang
+  3> code:get_doc(foo).
+  {ok,{docs_v1,1,erlang,<<"text/markdown">>,none,
+               #{otp_doc_vsn => {1,0,0},
+                 behaviours => [],
+                 source_anno => {1,2},
+                 source_path =>
+                     "/home/siiky/projects/petrinets/pnee/erl/src/foo.erl"},
+               [{{callback,foo,1},
+                 {4,2},
+                 [<<"foo(CallbackParam)">>],
+                 #{<<"en">> => <<"Foos the module foo">>},
+                 #{source_anno => {5,2}}},
+                {{function,foo,1},
+                 {7,2},
+                 [<<"foo(FuncParam)">>],
+                 #{<<"en">> => <<"Foos a generic foo">>},
+                 #{source_anno => {9,1}}}]}}
+  ```
+  
+  The module `beam_doc.erl` was not making any distinction in how it handles signatures, and was conflating the function and callback based on `{Name, Arity}`. This simple structure cannot represent the distinction between function and callback.
+
+  Own Id: OTP-20375 Aux Id: [GH-11584], [PR-11594]
+
+- Subtraction of native records now has the correct result when only one native record remains.
+
+  Own Id: OTP-20450 Aux Id: [PR-11792]
+
+- In the runtime system with the JIT, multiplying a number with `-0.0` would result in `+0.0` instead of `-0.0`.
+
+  Own Id: OTP-20454 Aux Id: [PR-11728]
+
+- The compiler could crash when attempting to compile binary patterns mixing `native` endian with other endians. For example:
+  
+  ```
+  [ok || <<0:0/signed-little-integer-unit:9,
+               0:1/unsigned-native-integer-unit:3>> <= Bin].
+  ```
+
+  Own Id: OTP-20455 Aux Id: [PR-11731]
+
+- An unsafe optimization for map comprehension has been fixed.
+
+  Own Id: OTP-20533 Aux Id: [GH-11816], [GH-12168], [PR-12037], [PR-12179]
+
+- A variable bound before a `case`, `if`, `receive`, or `try` expression was not reported as unused when one of its clauses contained a maybe expression:
+  
+  ```
+  t(Unused, X) ->
+      case X of
+          a -> maybe ok end;
+          _ -> b
+      end.
+  ```
+
+  Own Id: OTP-20549 Aux Id: [PR-11944]
+
+- The compilation speed of functions having `try`...`catch`...`end` has been improved.
+
+  Own Id: OTP-20552 Aux Id: [PR-12133]
+
+- A rarely occurring compiler crash was eliminated.
+
+  Own Id: OTP-20558 Aux Id: [GH-11833], [PR-12177]
+
+- The destructive update pass in the compiler has been disabled by default due to security risks.
+
+  Own Id: OTP-20589 Aux Id: [CVE-2026-133560], GHSA-75q3-ppwc-2ghp, [PR-20589]
+
+[GH-11584]: https://github.com/erlang/otp/issues/11584
+[PR-11594]: https://github.com/erlang/otp/pull/11594
+[PR-11792]: https://github.com/erlang/otp/pull/11792
+[PR-11728]: https://github.com/erlang/otp/pull/11728
+[PR-11731]: https://github.com/erlang/otp/pull/11731
+[GH-11816]: https://github.com/erlang/otp/issues/11816
+[GH-12168]: https://github.com/erlang/otp/issues/12168
+[PR-12037]: https://github.com/erlang/otp/pull/12037
+[PR-12179]: https://github.com/erlang/otp/pull/12179
+[PR-11944]: https://github.com/erlang/otp/pull/11944
+[PR-12133]: https://github.com/erlang/otp/pull/12133
+[GH-11833]: https://github.com/erlang/otp/issues/11833
+[PR-12177]: https://github.com/erlang/otp/pull/12177
+[CVE-2026-133560]: https://nvd.nist.gov/vuln/detail/2026-133560
+[PR-20589]: https://github.com/erlang/otp/pull/20589
+
 ## Compiler 10.0.8
 
 ### Fixed Bugs and Malfunctions
@@ -421,6 +528,47 @@ This document describes the changes made to the Compiler application.
 [PR-10819]: https://github.com/erlang/otp/pull/10819
 [PR-9814]: https://github.com/erlang/otp/pull/9814
 [PR-10839]: https://github.com/erlang/otp/pull/10839
+
+## Compiler 9.0.6.4
+
+### Fixed Bugs and Malfunctions
+
+- Compilation of a function with thousands of clauses would be very slow.
+
+  Own Id: OTP-20437 Aux Id: [GH-11735], [PR-11767]
+
+- Sometimes compiling with `deterministic` would not guarantee generation of identical BEAM files for every build.
+
+  Own Id: OTP-20438 Aux Id: [GH-11748], [PR-11753]
+
+[GH-11735]: https://github.com/erlang/otp/issues/11735
+[PR-11767]: https://github.com/erlang/otp/pull/11767
+[GH-11748]: https://github.com/erlang/otp/issues/11748
+[PR-11753]: https://github.com/erlang/otp/pull/11753
+
+## Compiler 9.0.6.3
+
+### Fixed Bugs and Malfunctions
+
+- In rare circumstances, the type analysis pass of the compiler could run for many minutes.
+
+  Own Id: OTP-20365 Aux Id: [GH-11534], [PR-11566]
+
+- Certain uses of funs could crash the compiler. For example:
+  
+  ```
+  f() ->
+      F = fun Fn(0) -> 0; Fn(N) -> Fn(N - 1) end,
+      [F(X) || X <- [1, 2]].
+  ```
+  This has been corrected.
+
+  Own Id: OTP-20386 Aux Id: [GH-11619], [PR-11638]
+
+[GH-11534]: https://github.com/erlang/otp/issues/11534
+[PR-11566]: https://github.com/erlang/otp/pull/11566
+[GH-11619]: https://github.com/erlang/otp/issues/11619
+[PR-11638]: https://github.com/erlang/otp/pull/11638
 
 ## Compiler 9.0.6.2
 
@@ -883,6 +1031,47 @@ This document describes the changes made to the Compiler application.
 [PR-8670]: https://github.com/erlang/otp/pull/8670
 [PR-9334]: https://github.com/erlang/otp/pull/9334
 [PR-9604]: https://github.com/erlang/otp/pull/9604
+
+## Compiler 8.6.1.8
+
+### Fixed Bugs and Malfunctions
+
+- Compilation of a function with thousands of clauses would be very slow.
+
+  Own Id: OTP-20437 Aux Id: [GH-11735], [PR-11767]
+
+- Sometimes compiling with `deterministic` would not guarantee generation of identical BEAM files for every build.
+
+  Own Id: OTP-20438 Aux Id: [GH-11748], [PR-11753]
+
+[GH-11735]: https://github.com/erlang/otp/issues/11735
+[PR-11767]: https://github.com/erlang/otp/pull/11767
+[GH-11748]: https://github.com/erlang/otp/issues/11748
+[PR-11753]: https://github.com/erlang/otp/pull/11753
+
+## Compiler 8.6.1.7
+
+### Fixed Bugs and Malfunctions
+
+- In rare circumstances, the type analysis pass of the compiler could run for many minutes.
+
+  Own Id: OTP-20365 Aux Id: [GH-11534], [PR-11566]
+
+- Certain uses of funs could crash the compiler. For example:
+  
+  ```
+  f() ->
+      F = fun Fn(0) -> 0; Fn(N) -> Fn(N - 1) end,
+      [F(X) || X <- [1, 2]].
+  ```
+  This has been corrected.
+
+  Own Id: OTP-20386 Aux Id: [GH-11619], [PR-11638]
+
+[GH-11534]: https://github.com/erlang/otp/issues/11534
+[PR-11566]: https://github.com/erlang/otp/pull/11566
+[GH-11619]: https://github.com/erlang/otp/issues/11619
+[PR-11638]: https://github.com/erlang/otp/pull/11638
 
 ## Compiler 8.6.1.6
 

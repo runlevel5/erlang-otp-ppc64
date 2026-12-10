@@ -23,6 +23,44 @@ limitations under the License.
 
 This document describes the changes made to the Crypto application.
 
+## Crypto 5.11
+
+### Improvements and New Features
+
+- Added the `{context_string, Context}` option to `crypto:sign/5` and `crypto:verify/6` for ML-DSA and SLH-DSA. `Context` is the context string defined in FIPS 204 and FIPS 205. It binds a signature to an application-specific domain, so a signature created with one context does not verify with another. Previously, signatures were always created and verified with an empty context.
+  
+  `Context` must be a binary of at most 255 bytes, otherwise a `badarg` exception is raised. The same `Context` must be given to `crypto:verify/6` as was given to `crypto:sign/5`. An empty binary is equivalent to not giving the option.
+    
+  The documentation of `crypto:sign/5` now states that ML-DSA and SLH-DSA use the "pure" signature variants. The pre-hash variants HashML-DSA and HashSLH-DSA are not supported.
+
+  Own Id: OTP-20368 Aux Id: [PR-11589]
+
+- The SSH public-key algorithms `ssh-mldsa-44`, `ssh-mldsa-65` and `ssh-mldsa-87` (ML-DSA, FIPS 204, as specified in draft-sfluhrer-ssh-mldsa) are now supported for host keys and for public-key user authentication, including keys held by an SSH agent. They are available when `crypto` supports the corresponding ML-DSA parameter set (OpenSSL 3.5 or later).
+  
+  Because their specification is still an Internet-Draft, the algorithms are disabled by default. Enable them with the `preferred_algorithms` or `modify_algorithms` option, for example `{modify_algorithms, [{append, [{public_key, ['ssh-mldsa-65']}]}]}`.
+  
+  ML-DSA private keys are read from unencrypted PKCS#8 PEM files with the conventional names `id_mldsa44`, `id_mldsa65` and `id_mldsa87` (user keys) and `ssh_host_mldsa44_key`, `ssh_host_mldsa65_key` and `ssh_host_mldsa87_key` (host keys). Such files can be created with, for example, `openssl genpkey -algorithm ML-DSA-65`. Public keys are accepted in `authorized_keys` and `known_hosts` in the usual `ssh-mldsa-NN <base64>` format.
+  
+  Public keys and signatures received from a peer or read from key files are now decoded more strictly, for all key types:
+  
+  - Public-key blobs and signatures with trailing data after the encoded key or signature are rejected.
+  - The algorithm name a peer announces must match the type of the public key it sends, both for host keys and in public-key user authentication, and the algorithm named inside a signature must match the announced algorithm.
+  - A server now answers a public-key query (an `SSH_MSG_USERAUTH_REQUEST` without a signature) with "not acceptable" when the algorithm is not among its configured `public_key` algorithms, instead of accepting a key it would later reject.
+  
+  This matches the behaviour of OpenSSH. Lines in `authorized_keys` or `known_hosts` whose base64 key data contains trailing bytes are no longer accepted.
+
+  *** POTENTIAL INCOMPATIBILITY ***
+
+  Own Id: OTP-20513 Aux Id: [PR-11736]
+
+- `crypto:generate_key/3` can now derive an ML-DSA key pair from a 32-byte seed. Passing `{seed, Seed}` as the private-key argument for `mldsa44`, `mldsa65` or `mldsa87` returns the corresponding public key together with the expanded private key. An expanded private key can still be passed directly as a binary, as before. This requires an OpenSSL version with ML-DSA support (3.5 or later).
+
+  Own Id: OTP-20548 Aux Id: [PR-11736]
+
+[PR-11589]: https://github.com/erlang/otp/pull/11589
+[PR-11736]: https://github.com/erlang/otp/pull/11736
+[PR-11736]: https://github.com/erlang/otp/pull/11736
+
 ## Crypto 5.10.1
 
 ### Fixed Bugs and Malfunctions
@@ -142,6 +180,31 @@ This document describes the changes made to the Crypto application.
 [PR-10836]: https://github.com/erlang/otp/pull/10836
 [PR-10839]: https://github.com/erlang/otp/pull/10839
 [PR-10993]: https://github.com/erlang/otp/pull/10993
+
+## Crypto 5.8.3.4
+
+### Fixed Bugs and Malfunctions
+
+- Fixed two bugs in the AES-GCM decryption fallback used when crypto is built against OpenSSL 1.0.1 through 1.0.1c: the ciphertext and AAD arguments were swapped, and an empty authentication tag was not rejected. AES-GCM decryption on these builds now behaves the same as on all other OpenSSL versions.
+
+  Own Id: OTP-20381 Aux Id: [PR-11927]
+
+- Added bounds checks to `crypto:pbkdf2_hmac/5`. The password, salt, iteration count and derived key length must now be at most INT_MAX, otherwise a `badarg` exception is raised.
+
+  Own Id: OTP-20514 Aux Id: [PR-11938]
+
+- When crypto was built against OpenSSL 3.x, `crypto:generate_key(rsa, {ModulusSize, PublicExponent})` could generate a key with a different public exponent than requested on little-endian machines.
+
+  Own Id: OTP-20515 Aux Id: [PR-11939]
+
+- `crypto:hash_final_xof/2` (SHAKE128/SHAKE256) now runs on a dirty CPU scheduler when the requested output is large. Before this fix, asking for a long XOF output could block a normal scheduler for a long time and hurt the responsiveness of other processes.
+
+  Own Id: OTP-20551 Aux Id: [PR-12200]
+
+[PR-11927]: https://github.com/erlang/otp/pull/11927
+[PR-11938]: https://github.com/erlang/otp/pull/11938
+[PR-11939]: https://github.com/erlang/otp/pull/11939
+[PR-12200]: https://github.com/erlang/otp/pull/12200
 
 ## Crypto 5.8.3.3
 
@@ -350,6 +413,31 @@ This document describes the changes made to the Crypto application.
 [PR-9448]: https://github.com/erlang/otp/pull/9448
 [PR-9441]: https://github.com/erlang/otp/pull/9441
 [PR-9670]: https://github.com/erlang/otp/pull/9670
+
+## Crypto 5.5.3.6
+
+### Fixed Bugs and Malfunctions
+
+- Fixed two bugs in the AES-GCM decryption fallback used when crypto is built against OpenSSL 1.0.1 through 1.0.1c: the ciphertext and AAD arguments were swapped, and an empty authentication tag was not rejected. AES-GCM decryption on these builds now behaves the same as on all other OpenSSL versions.
+
+  Own Id: OTP-20381 Aux Id: [PR-11927]
+
+- Added bounds checks to `crypto:pbkdf2_hmac/5`. The password, salt, iteration count and derived key length must now be at most INT_MAX, otherwise a `badarg` exception is raised.
+
+  Own Id: OTP-20514 Aux Id: [PR-11938]
+
+- When crypto was built against OpenSSL 3.x, `crypto:generate_key(rsa, {ModulusSize, PublicExponent})` could generate a key with a different public exponent than requested on little-endian machines.
+
+  Own Id: OTP-20515 Aux Id: [PR-11939]
+
+- `crypto:hash_final_xof/2` (SHAKE128/SHAKE256) now runs on a dirty CPU scheduler when the requested output is large. Before this fix, asking for a long XOF output could block a normal scheduler for a long time and hurt the responsiveness of other processes.
+
+  Own Id: OTP-20551 Aux Id: [PR-12200]
+
+[PR-11927]: https://github.com/erlang/otp/pull/11927
+[PR-11938]: https://github.com/erlang/otp/pull/11938
+[PR-11939]: https://github.com/erlang/otp/pull/11939
+[PR-12200]: https://github.com/erlang/otp/pull/12200
 
 ## Crypto 5.5.3.5
 

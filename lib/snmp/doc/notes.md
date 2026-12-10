@@ -108,6 +108,53 @@ limitations under the License.
 [PR-10580]: https://github.com/erlang/otp/pull/10580
 [PR-10730]: https://github.com/erlang/otp/pull/10730
 
+## SNMP 5.20.2.4
+
+### Fixed Bugs and Malfunctions
+
+- snmp_pdus now enforces the OBJECT IDENTIFIER limits given in RFC 2578, section 3.5, when decoding: at most 128 sub-identifiers per OID, and a maximum sub-identifier value of 2^32-1, which requires at most five BER content octets.
+  A single sub-identifier spread over a large number of continuation octets was previously accepted, and the decoding time grew quadratically with its length — decoding one sub-identifier of 64 kB took roughly 230 ms of CPU, and 500 kB took over 13 seconds. Since OIDs are also decoded for messages that have not been authenticated, a peer could use this to make an agent or manager unresponsive.
+
+  Own Id: OTP-20429 Aux Id: GHSA-9p2q-5p4x-rhpq, [CVE-2026-116225], [PR-12261]
+
+- The SNMP agent can once again complete engine-ID discovery that it initiates
+  itself with `snmpa:discovery/2,3,4,5,6`. Since OTP 27.3.4.19, 28.5.0.8 and
+  29.1.2 (OTP-20427), the agent silently discarded the manager's Report
+  answering a stage-1 discovery request, because the Report carries the
+  manager's engine ID, which is not yet known to the agent. Discovery
+  therefore timed out, the engine ID of the target was never learned, and no
+  INFORM was sent to managers whose engine ID is not configured.
+  
+  The agent now accepts such a Report, as allowed by RFC 3414, section 3.2,
+  step 3a, provided it answers a discovery request still pending from the
+  agent. The behaviour introduced by OTP-20427 for incoming messages is
+  unchanged.
+
+  Own Id: OTP-20584 Aux Id: [PR-12274], ERIERL-1362, ERIERL-1385, ERIERL-1384
+
+[CVE-2026-116225]: https://nvd.nist.gov/vuln/detail/2026-116225
+[PR-12261]: https://github.com/erlang/otp/pull/12261
+[PR-12274]: https://github.com/erlang/otp/pull/12274
+
+## SNMP 5.20.2.3
+
+### Fixed Bugs and Malfunctions
+
+- The SNMP agent no longer fails to answer an SNMPv3 message whose msgUserName matches the configured terminating-discovery trigger_username (by default the empty string) and whose msgAuthoritativeEngineID is the agent's own engine ID. Such a message
+    is not a stage-1 discovery request, but the agent treated it as one and then failed while generating the report, logging a configuration error and discarding the request without responding. The agent now answers it with a usmStatsUnknownUserNames
+    report, as prescribed by RFC 3414, section 3.2.
+  As a consequence of the same change, a message carrying the trigger user name together with an unknown, non-empty engine ID is now answered with a usmStatsUnknownEngineIDs report instead of being silently discarded.
+
+  Own Id: OTP-20427 Aux Id: ERIERL-1362, [PR-11823]
+
+- The byte-length bounds added in OTP-20346 for varbind values now apply to every integer field decoded by snmp_pdus: the v3 header fields msgID, msgMaxSize and msgSecurityModel, the USM security parameters msgAuthoritativeEngineBoots and msgAuthoritativeEngineTime, and the PDU fields request-id, error-status, error-index, non-repeaters, max-repetitions, generic-trap and specific-trap. Each field accepts at most the number of BER content octets that its type requires, instead of an arbitrary number of octets that were converted into a large integer. An over-long integer is now signalled with an exit rather than a throw. Code that calls the exported snmp_pdus decode functions inside a catch will receive {'EXIT', Reason} where it previously received the thrown term directly. Inside the agent and
+    manager, such a message is now discarded and counted in snmpInASNParseErrs; previously it caused a case_clause failure during message processing.
+
+  Own Id: OTP-20428 Aux Id: [PR-11824], GHSA-q7cq-pfgf-5hr7, OTP-20346
+
+[PR-11823]: https://github.com/erlang/otp/pull/11823
+[PR-11824]: https://github.com/erlang/otp/pull/11824
+
 ## SNMP 5.20.2.2
 
 ### Fixed Bugs and Malfunctions
@@ -264,6 +311,53 @@ limitations under the License.
 [PR-8734]: https://github.com/erlang/otp/pull/8734
 [PR-9441]: https://github.com/erlang/otp/pull/9441
 [PR-9670]: https://github.com/erlang/otp/pull/9670
+
+## SNMP 5.18.2.3
+
+### Fixed Bugs and Malfunctions
+
+- snmp_pdus now enforces the OBJECT IDENTIFIER limits given in RFC 2578, section 3.5, when decoding: at most 128 sub-identifiers per OID, and a maximum sub-identifier value of 2^32-1, which requires at most five BER content octets.
+  A single sub-identifier spread over a large number of continuation octets was previously accepted, and the decoding time grew quadratically with its length — decoding one sub-identifier of 64 kB took roughly 230 ms of CPU, and 500 kB took over 13 seconds. Since OIDs are also decoded for messages that have not been authenticated, a peer could use this to make an agent or manager unresponsive.
+
+  Own Id: OTP-20429 Aux Id: GHSA-9p2q-5p4x-rhpq, [CVE-2026-116225], [PR-12261]
+
+- The SNMP agent can once again complete engine-ID discovery that it initiates
+  itself with `snmpa:discovery/2,3,4,5,6`. Since OTP 27.3.4.19, 28.5.0.8 and
+  29.1.2 (OTP-20427), the agent silently discarded the manager's Report
+  answering a stage-1 discovery request, because the Report carries the
+  manager's engine ID, which is not yet known to the agent. Discovery
+  therefore timed out, the engine ID of the target was never learned, and no
+  INFORM was sent to managers whose engine ID is not configured.
+  
+  The agent now accepts such a Report, as allowed by RFC 3414, section 3.2,
+  step 3a, provided it answers a discovery request still pending from the
+  agent. The behaviour introduced by OTP-20427 for incoming messages is
+  unchanged.
+
+  Own Id: OTP-20584 Aux Id: [PR-12274], ERIERL-1362, ERIERL-1385, ERIERL-1384
+
+[CVE-2026-116225]: https://nvd.nist.gov/vuln/detail/2026-116225
+[PR-12261]: https://github.com/erlang/otp/pull/12261
+[PR-12274]: https://github.com/erlang/otp/pull/12274
+
+## SNMP 5.18.2.2
+
+### Fixed Bugs and Malfunctions
+
+- The SNMP agent no longer fails to answer an SNMPv3 message whose msgUserName matches the configured terminating-discovery trigger_username (by default the empty string) and whose msgAuthoritativeEngineID is the agent's own engine ID. Such a message
+    is not a stage-1 discovery request, but the agent treated it as one and then failed while generating the report, logging a configuration error and discarding the request without responding. The agent now answers it with a usmStatsUnknownUserNames
+    report, as prescribed by RFC 3414, section 3.2.
+  As a consequence of the same change, a message carrying the trigger user name together with an unknown, non-empty engine ID is now answered with a usmStatsUnknownEngineIDs report instead of being silently discarded.
+
+  Own Id: OTP-20427 Aux Id: ERIERL-1362, [PR-11823]
+
+- The byte-length bounds added in OTP-20346 for varbind values now apply to every integer field decoded by snmp_pdus: the v3 header fields msgID, msgMaxSize and msgSecurityModel, the USM security parameters msgAuthoritativeEngineBoots and msgAuthoritativeEngineTime, and the PDU fields request-id, error-status, error-index, non-repeaters, max-repetitions, generic-trap and specific-trap. Each field accepts at most the number of BER content octets that its type requires, instead of an arbitrary number of octets that were converted into a large integer. An over-long integer is now signalled with an exit rather than a throw. Code that calls the exported snmp_pdus decode functions inside a catch will receive {'EXIT', Reason} where it previously received the thrown term directly. Inside the agent and
+    manager, such a message is now discarded and counted in snmpInASNParseErrs; previously it caused a case_clause failure during message processing.
+
+  Own Id: OTP-20428 Aux Id: [PR-11824], GHSA-q7cq-pfgf-5hr7, OTP-20346
+
+[PR-11823]: https://github.com/erlang/otp/pull/11823
+[PR-11824]: https://github.com/erlang/otp/pull/11824
 
 ## SNMP 5.18.2.1
 

@@ -698,7 +698,6 @@ SYSTEMD_DAEMON_LIBS
 SOCKET_LIBS
 Z_LIB
 LIBZSTD
-TERMCAP_LIB
 THR_DEFS
 THR_LIBS
 EMU_LOCK_CHECKING
@@ -795,6 +794,7 @@ RANLIB
 DED_LD_FLAG_RUNTIME_LIBRARY_PATH
 DED_LDFLAGS
 DED_LD
+TERMCAP_LIB
 LDFLAGS
 LD
 CXXFLAGS
@@ -925,6 +925,7 @@ CXXFLAGS
 LD
 LDFLAGS
 LIBS
+TERMCAP_LIB
 DED_LD
 DED_LDFLAGS
 DED_LD_FLAG_RUNTIME_LIBRARY_PATH
@@ -1794,6 +1795,9 @@ Some influential environment variables:
   LDFLAGS     linker flags (can be risky to set since LD may be overridden by
               configure)
   LIBS        libraries
+  TERMCAP_LIB linker flags for the termcap library, e.g. /usr/lib/libtinfo.a
+              in order to link it statically (only used when building the
+              emulator)
   DED_LD      linker for Dynamic Erlang Drivers (set all DED_LD* variables or
               none)
   DED_LDFLAGS linker flags for Dynamic Erlang Drivers (set all DED_LD*
@@ -3630,6 +3634,7 @@ ac_cpp='$CPP $CPPFLAGS'
 ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
 ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
 ac_compiler_gnu=$ac_cv_c_compiler_gnu
+
 
 
 
@@ -16630,11 +16635,55 @@ THR_DEFS=$ETHR_DEFS
 
 
 
-TERMCAP_LIB=
-
-if test "x$with_termcap" != "xno" && test "X$host" != "Xwin32"
+if test "x$with_termcap" = "xno" || test "X$host" = "Xwin32"
 then :
 
+            TERMCAP_LIB=
+
+elif test "x$TERMCAP_LIB" != "x"
+then :
+
+    { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for tgetent in $TERMCAP_LIB" >&5
+printf %s "checking for tgetent in $TERMCAP_LIB... " >&6; }
+    termcap_save_LIBS=$LIBS
+    LIBS="$TERMCAP_LIB $LIBS"
+    cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+/* Override any GCC internal prototype to avoid an error.
+   Use char because int might match the return type of a GCC
+   builtin and then its argument prototype would still apply.
+   The 'extern "C"' is for builds by C++ compilers;
+   although this is not generally supported in C code supporting it here
+   has little cost and some practical benefit (sr 110532).  */
+#ifdef __cplusplus
+extern "C"
+#endif
+char tgetent (void);
+int
+main (void)
+{
+return tgetent ();
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+else case e in #(
+  e) { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+                    as_fn_error $? "No curses library functions found in TERMCAP_LIB=$TERMCAP_LIB" "$LINENO" 5 ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+    LIBS=$termcap_save_LIBS
+
+else case e in #(
+  e)
     # try these libs
     termcap_libs="tinfo ncurses curses termcap termlib"
 
@@ -16697,10 +16746,9 @@ fi
     if test "x$TERMCAP_LIB" = "x"; then
 	as_fn_error $? "No curses library functions found" "$LINENO" 5
     fi
-
+   ;;
+esac
 fi
-
-
 
 ac_fn_c_check_header_compile "$LINENO" "termcap.h" "ac_cv_header_termcap_h" "$ac_includes_default"
 if test "x$ac_cv_header_termcap_h" = xyes
@@ -26454,9 +26502,81 @@ printf "%s\n" "$as_me: WARNING: JIT disabled due to lack of cache-clearing instr
               ;;
            esac
            ;;
+        ppc64le)
+           case "$OPSYS" in
+              linux)
+                JIT_ARCH=ppc
+              ;;
+              *)
+                # The PPC64 JIT has only been tested on Linux, so it is
+                # only enabled on other systems when explicitly asked for.
+                if test ${enable_jit} = yes; then
+                  JIT_ARCH=ppc
+                else
+                  enable_jit=no
+                fi
+              ;;
+           esac
+           ;;
+        ppc64)
+           # The JIT calls C functions the way that the ELFv2 ABI prescribes,
+           # and does not know about the function descriptors of the older
+           # ABI that many big-endian systems use.
+           { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether the ELFv2 ABI is used" >&5
+printf %s "checking whether the ELFv2 ABI is used... " >&6; }
+           cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+int
+main (void)
+{
+#if !defined(_CALL_ELF) || _CALL_ELF != 2
+                #error "Not the ELFv2 ABI"
+                #endif
+
+  ;
+  return 0;
+}
+
+_ACEOF
+if ac_fn_c_try_compile "$LINENO"
+then :
+  ppc64_elfv2=yes
+else case e in #(
+  e) ppc64_elfv2=no ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
+           { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ppc64_elfv2" >&5
+printf "%s\n" "$ppc64_elfv2" >&6; }
+           if test $ppc64_elfv2 = no; then
+             if test ${enable_jit} = yes; then
+               as_fn_error $? "JIT on big-endian PowerPC requires the ELFv2 ABI" "$LINENO" 5
+             else
+               enable_jit=no
+               { printf "%s\n" "$as_me:${as_lineno-$LINENO}: WARNING: JIT disabled as the ELFv2 ABI is not used" >&5
+printf "%s\n" "$as_me: WARNING: JIT disabled as the ELFv2 ABI is not used" >&2;}
+             fi
+           else
+             case "$OPSYS" in
+                linux)
+                  JIT_ARCH=ppc
+                ;;
+                *)
+                  # The PPC64 JIT has only been tested on Linux, so it is
+                  # only enabled on other systems when explicitly asked for.
+                  if test ${enable_jit} = yes; then
+                    JIT_ARCH=ppc
+                  else
+                    enable_jit=no
+                  fi
+                ;;
+             esac
+           fi
+           ;;
         *)
            if test ${enable_jit} = yes; then
-             as_fn_error $? "JIT only works on x86 64-bit and ARM 64-bit" "$LINENO" 5
+             as_fn_error $? "JIT only works on x86 64-bit, ARM 64-bit and PowerPC 64-bit" "$LINENO" 5
            else
              enable_jit=no
              { printf "%s\n" "$as_me:${as_lineno-$LINENO}: WARNING: JIT disabled due to lack to support on $ARCH-$OPSYS" >&5
@@ -26646,6 +26766,11 @@ printf "%s\n" "#define NATIVE_ERLANG_STACK /**/" >>confdefs.h
     arm)
       # ARM JIT doesn't support native stack due to its 16-byte alignment
       # requirement.
+      enable_native_stack=no
+      ;;
+    ppc)
+      # PPC JIT keeps the Erlang stack apart from the native stack, like the
+      # ARM JIT.
       enable_native_stack=no
       ;;
     *)
