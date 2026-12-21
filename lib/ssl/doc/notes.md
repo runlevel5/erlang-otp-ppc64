@@ -23,6 +23,16 @@ limitations under the License.
 
 This document describes the changes made to the SSL application.
 
+## SSL 11.8.1
+
+### Fixed Bugs and Malfunctions
+
+- Harden ssl_dist_optfile handling to behave exactly as documented
+
+  Own Id: OTP-20612 Aux Id: [PR-12356]
+
+[PR-12356]: https://github.com/erlang/otp/pull/12356
+
 ## SSL 11.8
 
 ### Fixed Bugs and Malfunctions
@@ -473,6 +483,16 @@ This document describes the changes made to the SSL application.
 [PR-10949]: https://github.com/erlang/otp/pull/10949
 [PR-10979]: https://github.com/erlang/otp/pull/10979
 [PR-11019]: https://github.com/erlang/otp/pull/11019
+
+## SSL 11.6.0.10
+
+### Fixed Bugs and Malfunctions
+
+- Harden ssl_dist_optfile handling to behave exactly as documented
+
+  Own Id: OTP-20612 Aux Id: [PR-12356]
+
+[PR-12356]: https://github.com/erlang/otp/pull/12356
 
 ## SSL 11.6.0.9
 

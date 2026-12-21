@@ -3878,6 +3878,12 @@ do_format_error({options,{FileType, File, Reason}})
        FileType == dhfile ->
     Error = file_error_format(Reason),
     file_desc(FileType) ++ File ++ ": " ++ Error;
+do_format_error({options,{FileType, {File, Reason}}})
+  when FileType == cacertfile;
+       FileType == certfile;
+       FileType == keyfile ->
+    Error = file_error_format(Reason),
+    file_desc(FileType) ++ File ++ ": " ++ Error;
 do_format_error ({options, {socket_options, Option, Error}}) ->
     lists:flatten(io_lib:format("Invalid transport socket option ~p: ~s", [Option, do_format_error(Error)]));
 do_format_error({options, {socket_options, Option}}) ->
@@ -3902,18 +3908,22 @@ do_format_error({options, {insufficient_crypto_support=R, Opts}}) ->
 do_format_error({options, Options}) ->
     lists:flatten(io_lib:format("Invalid TLS option: ~p", [Options]));
 
-do_format_error(Error) ->
+do_format_error(Error) when is_atom(Error) ->
     case inet:format_error(Error) of
         "unknown POSIX" ++ _ ->
             unexpected_format(Error);
         Other ->
             Other
-    end.
+    end;
+do_format_error(Error) ->
+    unexpected_format(Error).
 
 unexpected_format(Error) ->
     lists:flatten(io_lib:format("Unexpected error: ~p", [Error])).
 
 file_error_format({error, Error})->
+    file_error_format(Error);
+file_error_format(Error) when is_atom(Error) ->
     case file:format_error(Error) of
 	"unknown POSIX error" ++ _ ->
 	    "decoding error";
